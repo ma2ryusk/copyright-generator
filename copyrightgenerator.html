@@ -443,6 +443,7 @@
 
       <button class="btn-primary" id="downloadBtn" disabled>まとめてZIPでダウンロード</button>
       <div class="status-text" id="statusText"></div>
+      <p style="font-size:0.75rem; color:#64748b; margin:8px 0 0;">JPEGは撮影日時・カメラ情報を残し、位置情報（GPS）は削除して保存します。</p>
     </div>
   </div>
 </main>
@@ -591,6 +592,138 @@
     return ['image/jpeg', 'image/webp'].includes(file.type) ? file.type : 'image/png';
   }
 
+  // ---- EXIFの引き継ぎ（JPEGのみ） ----
+  // 元のJPEGから撮影日時・カメラ情報を読み、必要な項目だけで作り直す。
+  // 次の項目は引き継がない：位置情報(GPS)、サムネイル、メーカー独自情報
+  // （©なしの縮小画像などが入ることがあるため）。読めない場合は null を返す。
+  function buildExif(bytes, width, height) {
+    try {
+      // APP1(Exif)を探す
+      let pos = 2;
+      let tiff = null;
+      if (bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
+      while (pos + 4 <= bytes.length && bytes[pos] === 0xFF && bytes[pos + 1] !== 0xDA) {
+        const len = (bytes[pos + 2] << 8) | bytes[pos + 3];
+        const isExif = bytes[pos + 1] === 0xE1 &&
+          String.fromCharCode(...bytes.subarray(pos + 4, pos + 10)) === 'Exif\0\0';
+        if (isExif) {
+          tiff = bytes.slice(pos + 10, pos + 2 + len);
+          break;
+        }
+        pos += 2 + len;
+      }
+      if (!tiff) return null;
+
+      const view = new DataView(tiff.buffer);
+      const le = tiff[0] === 0x49; // "II"ならリトルエンディアン
+      const u16 = (o) => view.getUint16(o, le);
+      const u32 = (o) => view.getUint32(o, le);
+      const typeSize = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
+
+      const readIfd = (offset, excluded) => {
+        const entries = [];
+        const count = u16(offset);
+        for (let i = 0; i < count; i++) {
+          const e = offset + 2 + i * 12;
+          const tag = u16(e);
+          const type = u16(e + 2);
+          const n = u32(e + 4);
+          const size = (typeSize[type] || 0) * n;
+          if (excluded.includes(tag) || size === 0) continue;
+          const at = size <= 4 ? e + 8 : u32(e + 8);
+          if (at + size > tiff.length) continue;
+          entries.push({ tag, type, n, data: tiff.slice(at, at + size) });
+        }
+        return entries;
+      };
+
+      const number = (value, type) => {
+        const data = new Uint8Array(type === 3 ? 2 : 4);
+        const v = new DataView(data.buffer);
+        if (type === 3) v.setUint16(0, value, le);
+        else v.setUint32(0, value, le);
+        return data;
+      };
+      const setTag = (entries, tag, type, value) => {
+        const entry = { tag, type, n: 1, data: number(value, type) };
+        const i = entries.findIndex(x => x.tag === tag);
+        if (i >= 0) entries[i] = entry;
+        else entries.push(entry);
+      };
+
+      const ifd0Offset = u32(4);
+      // 除外: サブIFD, サムネイル, XMP, IPTC, ExifIFDへのポインタ(後で付け直す), GPS
+      const ifd0 = readIfd(ifd0Offset, [0x014A, 0x0201, 0x0202, 0x02BC, 0x83BB, 0x8769, 0x8825]);
+      // 描画時に回転は反映済みなので「正位置」にする
+      setTag(ifd0, 0x0112, 3, 1);
+
+      let exifIfd = null;
+      const count0 = u16(ifd0Offset);
+      for (let i = 0; i < count0; i++) {
+        const e = ifd0Offset + 2 + i * 12;
+        if (u16(e) !== 0x8769) continue;
+        // 除外: メーカー独自情報, 互換性IFDへのポインタ, 詰め物
+        exifIfd = readIfd(u32(e + 8), [0x927C, 0xA005, 0xEA1C]);
+        setTag(exifIfd, 0xA002, 4, width);
+        setTag(exifIfd, 0xA003, 4, height);
+        setTag(ifd0, 0x8769, 4, 0); // 位置は後で書き込む
+      }
+
+      // 書き出し
+      const ifdLength = (entries) => entries.reduce(
+        (sum, x) => sum + (x.data.length > 4 ? x.data.length + (x.data.length & 1) : 0),
+        2 + entries.length * 12 + 4);
+      const exifStart = 8 + ifdLength(ifd0);
+      if (exifIfd) setTag(ifd0, 0x8769, 4, exifStart);
+      const total = exifStart + (exifIfd ? ifdLength(exifIfd) : 0);
+      if (total + 8 > 0xFFFF) return null; // APP1の上限
+
+      const out = new Uint8Array(total);
+      const ov = new DataView(out.buffer);
+      out.set(tiff.subarray(0, 2), 0);
+      ov.setUint16(2, 42, le);
+      ov.setUint32(4, 8, le);
+
+      const writeIfd = (entries, start) => {
+        entries.sort((a, b) => a.tag - b.tag);
+        ov.setUint16(start, entries.length, le);
+        let dataAt = start + 2 + entries.length * 12 + 4;
+        entries.forEach((x, i) => {
+          const e = start + 2 + i * 12;
+          ov.setUint16(e, x.tag, le);
+          ov.setUint16(e + 2, x.type, le);
+          ov.setUint32(e + 4, x.n, le);
+          if (x.data.length <= 4) {
+            out.set(x.data, e + 8);
+          } else {
+            ov.setUint32(e + 8, dataAt, le);
+            out.set(x.data, dataAt);
+            dataAt += x.data.length + (x.data.length & 1);
+          }
+        });
+      };
+      writeIfd(ifd0, 8);
+      if (exifIfd) writeIfd(exifIfd, exifStart);
+
+      const segLength = total + 8;
+      const segment = new Uint8Array(segLength + 2);
+      segment.set([0xFF, 0xE1, segLength >> 8, segLength & 0xFF, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+      segment.set(out, 10);
+      return segment;
+    } catch (e) {
+      console.warn('EXIFを読み取れませんでした', e);
+      return null;
+    }
+  }
+
+  async function copyExif(file, blob, width, height) {
+    if (file.type !== 'image/jpeg' || blob.type !== 'image/jpeg') return blob;
+    const segment = buildExif(new Uint8Array(await file.arrayBuffer()), width, height);
+    if (!segment) return blob;
+    // 先頭のSOIマーカー(2バイト)の直後に差し込む
+    return new Blob([blob.slice(0, 2), segment, blob.slice(2)], { type: 'image/jpeg' });
+  }
+
   // 拡張子を実際の形式に合わせ、ZIP内の同名ファイルには連番を付ける
   function uniqueName(name, mime, usedNames) {
     const exts = { 'image/jpeg': ['jpg', 'jpeg'], 'image/webp': ['webp'], 'image/png': ['png'] }[mime];
@@ -712,7 +845,8 @@
           const blob = await new Promise((resolve) => offscreenCanvas.toBlob(resolve, outputMime(file), 0.92));
           if (!blob) throw new Error('画像を書き出せません');
           // 指定形式で書き出せないブラウザではPNGになるので、blob.typeで拡張子を決める
-          zip.file(uniqueName(file.name, blob.type, usedNames), blob);
+          const output = await copyExif(file, blob, offscreenCanvas.width, offscreenCanvas.height);
+          zip.file(uniqueName(file.name, blob.type, usedNames), output);
         } catch (e) {
           console.error(file.name, e);
           failed.push(file.name);
