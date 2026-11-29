@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>サクッと©ジェネレーター</title>
+  <!-- ZIP圧縮用ライブラリ (JSZip) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    :root {
+      --navy: #0f2342;
+      --navy-light: #1e3a68;
+      --orange: #ea580c;
+      --orange-hover: #c2410c;
+      --bg: #f1f5f9;
+      --panel: #ffffff;
+      --border: #cbd5e1;
+      --text-main: #0f2342;
+      --text-muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      background-color: var(--navy);
+      color: #ffffff;
+      padding: 16px 20px;
+      border-bottom: 4px solid var(--orange);
+    }
+    .header-inner {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    header h1 {
+      font-size: 1.35rem;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      letter-spacing: 0.03em;
+    }
+    header h1 .mark {
+      background: var(--orange);
+      color: #fff;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      font-weight: bold;
+    }
+    .badge {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #fff;
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    main {
+      flex: 1;
+      padding: 20px;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 20px;
+    }
+    @media (max-width: 850px) {
+      .container { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border-radius: 10px;
+      padding: 20px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 10px rgba(15, 35, 66, 0.05);
+    }
+    /* ドロップゾーン */
+    .drop-zone {
+      border: 2px dashed var(--navy-light);
+      border-radius: 8px;
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: #f8fafc;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--orange);
+      background: #fff7ed;
+    }
+    .drop-zone p {
+      margin: 0 0 4px;
+      font-weight: bold;
+      color: var(--navy);
+    }
+    .drop-zone span {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+    
+    /* プレビューエリア */
+    .preview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 18px 0 10px;
+    }
+    .preview-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+      font-weight: bold;
+      color: var(--navy);
+    }
+    .preview-nav button {
+      padding: 5px 12px;
+      border: 1px solid var(--navy);
+      background: #fff;
+      color: var(--navy);
+      border-radius: 4px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .preview-nav button:hover:not(:disabled) {
+      background: var(--navy);
+      color: #fff;
+    }
+    .preview-nav button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .canvas-wrapper {
+      width: 100%;
+      background-color: #e2e8f0;
+      background-image: linear-gradient(45deg, #cbd5e1 25%, transparent 25%), 
+                        linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), 
+                        linear-gradient(45deg, transparent 75%, #cbd5e1 75%), 
+                        linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+      border-radius: 6px;
+      min-height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 12px;
+      border: 1px solid var(--border);
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 520px;
+      box-shadow: 0 4px 14px rgba(15, 35, 66, 0.2);
+    }
+
+    /* コントロールパネル */
+    .control-group {
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .control-group:last-of-type {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .control-group label.section-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.88rem;
+      font-weight: bold;
+      margin-bottom: 8px;
+      color: var(--navy);
+    }
+    .step-num {
+      background: var(--navy);
+      color: #fff;
+      font-size: 0.72rem;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .text-input-row {
+      display: flex;
+      align-items: center;
+      border: 2px solid var(--navy);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .text-input-row span {
+      background: var(--navy);
+      padding: 8px 12px;
+      font-weight: bold;
+      color: #ffffff;
+    }
+    .text-input-row input {
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 0.95rem;
+      color: var(--text-main);
+      outline: none;
+    }
+
+    /* 9分割グリッドボタン */
+    .pos-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      width: 180px;
+    }
+    .pos-btn {
+      height: 36px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--navy);
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.75rem;
+      font-weight: 500;
+      transition: 0.15s;
+    }
+    .pos-btn:hover:not(.active) {
+      border-color: var(--orange);
+      background: #fff7ed;
+    }
+    .pos-btn.active {
+      background: var(--orange);
+      color: #fff;
+      border-color: var(--orange);
+      font-weight: bold;
+    }
+
+    /* スライダー・色 */
+    .range-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .range-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--orange);
+      cursor: pointer;
+    }
+    .range-val {
+      font-size: 0.85rem;
+      font-weight: bold;
+      color: var(--navy);
+      width: 44px;
+      text-align: right;
+    }
+    .color-options {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: var(--text-main);
+      cursor: pointer;
+    }
+    .checkbox-label input[type="checkbox"] {
+      accent-color: var(--orange);
+      width: 15px;
+      height: 15px;
+    }
+
+    /* ダウンロードボタン */
+    .btn-primary {
+      width: 100%;
+      padding: 14px;
+      background: var(--orange);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+      margin-top: 8px;
+      box-shadow: 0 3px 0 #9a3412;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--orange-hover);
+    }
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #9a3412;
+    }
+    .btn-primary:disabled {
+      background: #94a3b8;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+    .btn-clear {
+      background: none;
+      border: none;
+      color: var(--orange);
+      font-size: 0.8rem;
+      font-weight: bold;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .status-text {
+      text-align: center;
+      font-size: 0.84rem;
+      font-weight: bold;
+      color: var(--navy);
+      margin-top: 10px;
+      min-height: 1.2em;
+    }
+
+    /* フッタークレジット */
+    footer {
+      text-align: center;
+      padding: 14px 20px;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      border-top: 1px solid #e2e8f0;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <h1><span class="mark">©</span> サクッと©ジェネレーター</h1>
+    <span class="badge">複数枚一括処理・ブラウザ完結</span>
+  </div>
+</header>
+
+<main>
+  <div class="container">
+    <!-- 左側：アップロード＆プレビュー -->
+    <div class="card">
+      <div class="drop-zone" id="dropZone">
+        <p>ここに画像をドラッグ＆ドロップ（何枚でもOK）</p>
+        <span>またはクリックしてファイルを選択（JPG / PNG / WebP）</span>
+        <input type="file" id="fileInput" multiple accept="image/*" style="display:none;">
+      </div>
+
+      <div class="preview-header">
+        <div class="preview-nav">
+          <button id="prevBtn" disabled>◀ 前へ</button>
+          <span id="fileCounter">画像未選択 (0枚)</span>
+          <button id="nextBtn" disabled>次へ ▶</button>
+        </div>
+        <button class="btn-clear" id="clearBtn" style="display:none;">すべてクリア</button>
+      </div>
+
+      <div class="canvas-wrapper">
+        <canvas id="previewCanvas"></canvas>
+      </div>
+      <p id="fileNameDisplay" style="font-size:0.8rem; color:#64748b; margin:8px 0 0; text-align:right;"></p>
+    </div>
+
+    <!-- 右側：設定パネル -->
+    <div class="card">
+      <div class="control-group">
+        <label class="section-label"><span class="step-num">1</span> © の横に入れる文字</label>
+        <div class="text-input-row">
+          <span>©</span>
+          <input type="text" id="copyrightText" value="2026 Sabae High School Gymnastics" placeholder="例: 2026 Sabae HS Gymnastics">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="section-label"><span class="step-num">2</span> 入れる場所（9箇所から指定）</label>
+        <div class="pos-grid" id="posGrid">
+          <button class="pos-btn" data-pos="top-left">左上</button>
+          <button class="pos-btn" data-pos="top-center">上中央</button>
+          <button class="pos-btn" data-pos="top-right">右上</button>
+          <button class="pos-btn" data-pos="middle-left">左中央</button>
+          <button class="pos-btn" data-pos="middle-center">中央</button>
+          <button class="pos-btn" data-pos="middle-right">右中央</button>
+          <button class="pos-btn" data-pos="bottom-left">左下</button>
+          <button class="pos-btn" data-pos="bottom-center">下中央</button>
+          <button class="pos-btn active" data-pos="bottom-right">右下</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="section-label"><span class="step-num">3</span> 文字サイズ（画像サイズ比）</label>
+        <div class="range-row">
+          <input type="range" id="fontSizeRatio" min="1.5" max="8.0" step="0.5" value="3.0">
+          <span class="range-val" id="fontSizeVal">3.0%</span>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="section-label"><span class="step-num">4</span> 端からの余白</label>
+        <div class="range-row">
+          <input type="range" id="marginRatio" min="1.0" max="8.0" step="0.5" value="2.5">
+          <span class="range-val" id="marginVal">2.5%</span>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="section-label"><span class="step-num">5</span> 文字色・視認性</label>
+        <div class="color-options" style="margin-bottom:10px;">
+          <input type="color" id="textColor" value="#ffffff" style="width:40px; height:32px; border:1px solid #cbd5e1; border-radius:4px; cursor:pointer;">
+          <div style="flex:1;">
+            <div class="range-row">
+              <span style="font-size:0.8rem; color:#475569;">不透明度</span>
+              <input type="range" id="opacity" min="0.2" max="1.0" step="0.05" value="0.9">
+              <span class="range-val" id="opacityVal">90%</span>
+            </div>
+          </div>
+        </div>
+        <label class="checkbox-label">
+          <input type="checkbox" id="useShadow" checked>
+          背景に埋もれないよう影をつける
+        </label>
+      </div>
+
+      <button class="btn-primary" id="downloadBtn" disabled>まとめてZIPでダウンロード</button>
+      <div class="status-text" id="statusText"></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  鯖江高校体操部作成
+</footer>
+
+<script>
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const previewCanvas = document.getElementById('previewCanvas');
+  const ctx = previewCanvas.getContext('2d');
+
+  const copyrightInput = document.getElementById('copyrightText');
+  const posButtons = document.querySelectorAll('.pos-btn');
+  const fontSizeInput = document.getElementById('fontSizeRatio');
+  const marginInput = document.getElementById('marginRatio');
+  const textColorInput = document.getElementById('textColor');
+  const opacityInput = document.getElementById('opacity');
+  const useShadowInput = document.getElementById('useShadow');
+
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const fileCounter = document.getElementById('fileCounter');
+  const fileNameDisplay = document.getElementById('fileNameDisplay');
+  const statusText = document.getElementById('statusText');
+
+  let imageFiles = [];
+  let currentIndex = 0;
+  let currentPosition = 'bottom-right';
+
+  function handleFiles(files) {
+    const validFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
+    if (validFiles.length === 0) return;
+    imageFiles = imageFiles.concat(validFiles);
+    currentIndex = imageFiles.length - validFiles.length;
+    updateUI();
+    renderPreview();
+  }
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+  });
+
+  prevBtn.addEventListener('click', () => {
+    if (currentIndex > 0) {
+      currentIndex--;
+      updateUI();
+      renderPreview();
+    }
+  });
+  nextBtn.addEventListener('click', () => {
+    if (currentIndex < imageFiles.length - 1) {
+      currentIndex++;
+      updateUI();
+      renderPreview();
+    }
+  });
+  clearBtn.addEventListener('click', () => {
+    imageFiles = [];
+    currentIndex = 0;
+    ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+    previewCanvas.width = 0;
+    previewCanvas.height = 0;
+    fileNameDisplay.textContent = '';
+    statusText.textContent = '';
+    updateUI();
+  });
+
+  posButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      posButtons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentPosition = btn.dataset.pos;
+      renderPreview();
+    });
+  });
+
+  [copyrightInput, fontSizeInput, marginInput, textColorInput, opacityInput, useShadowInput].forEach(el => {
+    el.addEventListener('input', () => {
+      document.getElementById('fontSizeVal').textContent = parseFloat(fontSizeInput.value).toFixed(1) + '%';
+      document.getElementById('marginVal').textContent = parseFloat(marginInput.value).toFixed(1) + '%';
+      document.getElementById('opacityVal').textContent = Math.round(opacityInput.value * 100) + '%';
+      renderPreview();
+    });
+  });
+
+  function updateUI() {
+    const count = imageFiles.length;
+    fileCounter.textContent = count > 0 ? `${currentIndex + 1} / ${count} 枚目` : '画像未選択 (0枚)';
+    prevBtn.disabled = currentIndex <= 0;
+    nextBtn.disabled = currentIndex >= count - 1;
+    clearBtn.style.display = count > 0 ? 'inline' : 'none';
+    downloadBtn.disabled = count === 0;
+  }
+
+  function drawWatermarkedImage(img, targetCanvas) {
+    const tCtx = targetCanvas.getContext('2d');
+    targetCanvas.width = img.naturalWidth;
+    targetCanvas.height = img.naturalHeight;
+
+    tCtx.drawImage(img, 0, 0);
+
+    const rawText = copyrightInput.value.trim();
+    const fullText = rawText ? `© ${rawText}` : '©';
+
+    const baseSide = Math.min(targetCanvas.width, targetCanvas.height);
+    const fontSize = Math.max(12, Math.round(baseSide * (parseFloat(fontSizeInput.value) / 100)));
+    const margin = Math.round(baseSide * (parseFloat(marginInput.value) / 100));
+
+    tCtx.save();
+    tCtx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    tCtx.globalAlpha = parseFloat(opacityInput.value);
+    tCtx.fillStyle = textColorInput.value;
+
+    if (useShadowInput.checked) {
+      tCtx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+      tCtx.shadowBlur = Math.max(4, fontSize * 0.15);
+      tCtx.shadowOffsetX = Math.max(1, fontSize * 0.05);
+      tCtx.shadowOffsetY = Math.max(1, fontSize * 0.05);
+    }
+
+    const [vPos, hPos] = currentPosition.split('-');
+    let x = margin;
+    let y = margin;
+
+    if (hPos === 'left') {
+      tCtx.textAlign = 'left';
+      x = margin;
+    } else if (hPos === 'center') {
+      tCtx.textAlign = 'center';
+      x = targetCanvas.width / 2;
+    } else if (hPos === 'right') {
+      tCtx.textAlign = 'right';
+      x = targetCanvas.width - margin;
+    }
+
+    if (vPos === 'top') {
+      tCtx.textBaseline = 'top';
+      y = margin;
+    } else if (vPos === 'middle') {
+      tCtx.textBaseline = 'middle';
+      y = targetCanvas.height / 2;
+    } else if (vPos === 'bottom') {
+      tCtx.textBaseline = 'bottom';
+      y = targetCanvas.height - margin;
+    }
+
+    tCtx.fillText(fullText, x, y);
+    tCtx.restore();
+  }
+
+  function renderPreview() {
+    if (imageFiles.length === 0) return;
+    const file = imageFiles[currentIndex];
+    fileNameDisplay.textContent = `ファイル名: ${file.name}`;
+
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      drawWatermarkedImage(img, previewCanvas);
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  }
+
+  downloadBtn.addEventListener('click', async () => {
+    if (imageFiles.length === 0) return;
+    downloadBtn.disabled = true;
+    const zip = new JSZip();
+    const offscreenCanvas = document.createElement('canvas');
+
+    for (let i = 0; i < imageFiles.length; i++) {
+      const file = imageFiles[i];
+      statusText.textContent = `処理中... (${i + 1} / ${imageFiles.length} 枚)`;
+
+      const blob = await new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          drawWatermarkedImage(img, offscreenCanvas);
+          URL.revokeObjectURL(url);
+          const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          offscreenCanvas.toBlob((b) => resolve(b), mime, 0.92);
+        };
+        img.src = url;
+      });
+
+      zip.file(file.name, blob);
+    }
+
+    statusText.textContent = 'ZIPファイルを生成しています...';
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(zipBlob);
+    link.download = `copyright_images_${new Date().toISOString().slice(0,10)}.zip`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+
+    statusText.textContent = `完了！ ${imageFiles.length}枚の画像をダウンロードしました。`;
+    downloadBtn.disabled = false;
+  });
+</script>
+</body>
+</html>
