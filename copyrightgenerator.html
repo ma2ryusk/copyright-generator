@@ -465,7 +465,7 @@
       <button class="btn-primary" id="downloadBtn" disabled>まとめてZIPでダウンロード</button>
       <button class="btn-secondary" id="imageBtn" disabled>画像のままダウンロード</button>
       <div class="status-text" id="statusText"></div>
-      <p id="saveHint" style="font-size:0.75rem; color:#64748b; margin:8px 0 0;"></p>
+      <p id="saveHint" style="font-size:0.8rem; line-height:1.6; white-space:pre-line; color:#0f2342; background:#fff7ed; border-left:4px solid #ea580c; padding:8px 10px; margin:8px 0 0;"></p>
       <p style="font-size:0.75rem; color:#64748b; margin:8px 0 0;">JPEGは撮影日時・カメラ情報を残し、位置情報（GPS）は削除して保存します。</p>
     </div>
   </div>
@@ -613,9 +613,7 @@
 
     const tooMany = count > MAX_IMAGE_SAVE;
     imageBtn.disabled = count === 0 || tooMany || isProcessing;
-    saveHint.textContent = tooMany
-      ? `${MAX_IMAGE_SAVE + 1}枚以上はZIPでダウンロードしてください。`
-      : saveGuide;
+    saveHint.textContent = count === 0 ? saveNotes.none : tooMany ? saveNotes.many : saveNotes.few;
     imageBtn.classList.toggle('ready', shareBatches.length > 0);
     if (shareBatches.length > 0) {
       const { from, to, total } = shareBatches[0];
@@ -625,9 +623,20 @@
     }
   }
 
-  const saveGuide = canSharePhotos
-    ?'保存画面で「画像を保存」などを選んでください。写真アプリでは撮影日の位置に並びます。'
-    : isTouch ? '写真アプリに直接保存するには、SafariかChromeで開いてください。' : '';
+  // 枚数ごとの注意書き
+  const few = `【${MAX_IMAGE_SAVE}枚以下】`;
+  const many = `【${MAX_IMAGE_SAVE + 1}枚以上】`;
+  const saveNotes = {
+    none: `${few}画像のままでもZIPでも保存できます。\n${many}ZIPでのダウンロードのみです。`,
+    few: few + (canSharePhotos
+      ? '写真アプリに保存できます。保存画面で「画像を保存」などを選んでください。写真は撮影日の位置に並びます。'
+      : isTouch
+        ? '画像のまま保存できます。写真アプリに直接保存するには、SafariかChromeで開いてください。'
+        : '画像のまま保存できます。複数ファイルのダウンロードを確認されたら「許可」を選んでください。'),
+    many: many + 'ZIPでのダウンロードのみです。' + (isTouch
+      ? `写真アプリには直接保存できません。写真アプリに入れたいときは、${MAX_IMAGE_SAVE}枚以下ずつ選んでください。`
+      : '保存したZIPは展開してから使ってください。')
+  };
 
   function resetCanvas() {
     previewCanvas.width = 0;
