@@ -503,6 +503,7 @@
   let isProcessing = false;
   let previewToken = 0;
 
+  const MAX_IMAGE_SAVE = 5; // これより多いときはZIPのみ
   const imageBtn = document.getElementById('imageBtn');
   const saveHint = document.getElementById('saveHint');
   // スマホ・タブレットは共有画面を使うと写真アプリに保存できる
@@ -610,7 +611,11 @@
     downloadBtn.disabled = count === 0 || isProcessing;
     previewCanvas.style.display = count > 0 ? 'block' : 'none';
 
-    imageBtn.disabled = count === 0 || isProcessing;
+    const tooMany = count > MAX_IMAGE_SAVE;
+    imageBtn.disabled = count === 0 || tooMany || isProcessing;
+    saveHint.textContent = tooMany
+      ? `${MAX_IMAGE_SAVE + 1}枚以上はZIPでダウンロードしてください。`
+      : saveGuide;
     imageBtn.classList.toggle('ready', shareBatches.length > 0);
     if (shareBatches.length > 0) {
       const { from, to, total } = shareBatches[0];
@@ -620,8 +625,8 @@
     }
   }
 
-  saveHint.textContent = canSharePhotos
-    ? '保存画面で「画像を保存」などを選んでください。写真アプリでは撮影日の位置に並びます。'
+  const saveGuide = canSharePhotos
+    ?'保存画面で「画像を保存」などを選んでください。写真アプリでは撮影日の位置に並びます。'
     : isTouch ? '写真アプリに直接保存するには、SafariかChromeで開いてください。' : '';
 
   function resetCanvas() {
@@ -901,13 +906,13 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  // 共有は一度に渡せる量に限りがあるため、10枚・50MBまでで分ける
+  // 共有は一度に渡せる量に限りがあるため、50MBまでで分ける
   function makeBatches(files) {
     const batches = [];
     let current = null;
     let size = 0;
     files.forEach((file, i) => {
-      if (!current || current.files.length >= 10 || size + file.size > 50 * 1024 * 1024) {
+      if (!current || size + file.size > 50 * 1024 * 1024) {
         current = { files: [], from: i + 1, to: i + 1, total: files.length };
         batches.push(current);
         size = 0;
@@ -941,16 +946,12 @@
   }
 
   imageBtn.addEventListener('click', async () => {
-    if (imageFiles.length === 0 || isProcessing) return;
+    if (imageFiles.length === 0 || imageFiles.length > MAX_IMAGE_SAVE || isProcessing) return;
     if (shareBatches.length > 0) {
       shareNextBatch();
       return;
     }
     const files = imageFiles.slice();
-    if (!canSharePhotos && files.length > 20 &&
-        !confirm(`${files.length}枚を1枚ずつ保存します。枚数が多いときはZIPがおすすめです。続けますか？`)) {
-      return;
-    }
     isProcessing = true;
     updateUI();
     const version = settingsVersion;
